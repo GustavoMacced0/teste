@@ -737,6 +737,15 @@ teleportBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 teleportBtn.Text = "Teleportar"
 teleportBtn.Font = Enum.Font.GothamBold
 teleportBtn.TextSize = 12
+teleportBtn.Parent = teleportBtn
+
+local teleportBtn = Instance.new("TextButton")
+teleportBtn.Size = UDim2.new(1, 0, 0, 35)
+teleportBtn.BackgroundColor3 = Color3.fromRGB(150, 50, 200)
+teleportBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+teleportBtn.Text = "Teleportar"
+teleportBtn.Font = Enum.Font.GothamBold
+teleportBtn.TextSize = 12
 teleportBtn.Parent = panelTeleport
 local c5 = Instance.new("UICorner")
 c5.CornerRadius = UDim.new(0, 6)
@@ -1397,6 +1406,13 @@ toggleSpoofBtn.MouseButton1Click:Connect(function()
 end)
 
 -- Metatable Hook Avançado de Segurança (Invisibilidade de Propriedades e Bypasses de Remotes)
+local getrawmetatable = getrawmetatable
+local hookmetamethod = hookmetamethod
+local hookfunction = hookfunction
+local newcclosure = newcclosure or function(f) return f end
+local checkcaller = checkcaller or function() return false end
+local getnamecallmethod = getnamecallmethod or function() return "" end
+
 if hookmetamethod and newcclosure then
 	local oldIndex
 	local oldNewIndex
@@ -1422,8 +1438,14 @@ if hookmetamethod and newcclosure then
 	local prop_AssemblyVelocity = rebuildStr({65, 115, 115, 101, 109, 98, 108, 121, 76, 105, 110, 101, 97, 114, 86, 101, 108, 111, 99, 105, 116, 121}) -- "AssemblyLinearVelocity"
 
 	local method_OwnsGP = rebuildStr({85, 115, 101, 114, 79, 119, 110, 115, 71, 97, 109, 101, 80, 97, 115, 115, 65, 115, 121, 110, 99}) -- "UserOwnsGamePassAsync"
-	local method_OwnsAsset = rebuildStr({80, 108, 97, 121, 101, 114, 79, 119, 110, 115, 65, 115, 115, 101, 116}) -- "PlayerOwnsAsset"
+	local method_OwnsAsset = rebuildStr({80, 108, 97, 121, 101, 114, 79, 119, 110, 115, 65, 115, 115, 101, 101, 116}) -- "PlayerOwnsAsset"
 	local method_HasBadge = rebuildStr({85, 115, 101, 114, 72, 97, 115, 66, 97, 100, 103, 101, 65, 115, 121, 110, 99}) -- "UserHasBadgeAsync"
+
+	-- Captura estática da metatabela crua para evitar colisões e chamadas a nil por condições de corrida (race conditions)
+	local mt = getrawmetatable and getrawmetatable(game)
+	local originalIndex = mt and mt[mt_index]
+	local originalNewIndex = mt and mt[mt_newindex]
+	local originalNamecall = mt and mt[mt_namecall]
 
 	-- Protege contra scripts locais tentando ler as mudanças físicas de velocidade, vida e pulo
 	oldIndex = hookmetamethod(game, mt_index, newcclosure(function(self, key)
@@ -1449,7 +1471,11 @@ if hookmetamethod and newcclosure then
 				end
 			end
 		end
-		return oldIndex(self, key)
+		
+		local fallback = oldIndex or originalIndex
+		if fallback then
+			return fallback(self, key)
+		end
 	end))
 
 	-- Protege contra scripts locais tentando alterar as variáveis enquanto ativo
@@ -1468,10 +1494,14 @@ if hookmetamethod and newcclosure then
 				end
 			end
 		end
-		return oldNewIndex(self, key, value)
+		
+		local fallback = oldNewIndex or originalNewIndex
+		if fallback then
+			return fallback(self, key, value)
+		end
 	end))
 
-	-- Namecall Interceptor central com validação de Caller Context
+	-- Namecall Interceptor central com validação de Caller Context e proteção de retorno nulo
 	oldNamecall = hookmetamethod(game, mt_namecall, newcclosure(function(self, ...)
 		local method = getnamecallmethod()
 		local args = {...}
@@ -1500,12 +1530,16 @@ if hookmetamethod and newcclosure then
 			end
 		end
 
-		return oldNamecall(self, ...)
+		local fallback = oldNamecall or originalNamecall
+		if fallback then
+			return fallback(self, ...)
+		end
 	end))
 
-	-- Hook de Funções Diretas via hookfunction com validação de Caller Context
+	-- Hook de Funções Diretas via hookfunction com validação de upvalue para prevenir crashes de inicialização
 	if hookfunction then
 		local oldUserOwnsGamePass
+		local originalUserOwnsGamePass = MarketplaceService.UserOwnsGamePassAsync
 		oldUserOwnsGamePass = hookfunction(MarketplaceService.UserOwnsGamePassAsync, newcclosure(function(self, userId, id)
 			if not checkcaller() then
 				local passId = tonumber(id)
@@ -1513,10 +1547,14 @@ if hookmetamethod and newcclosure then
 					return true
 				end
 			end
-			return oldUserOwnsGamePass(self, userId, id)
+			local fallback = oldUserOwnsGamePass or originalUserOwnsGamePass
+			if fallback then
+				return fallback(self, userId, id)
+			end
 		end))
 
 		local oldPlayerOwnsAsset
+		local originalPlayerOwnsAsset = MarketplaceService.PlayerOwnsAsset
 		oldPlayerOwnsAsset = hookfunction(MarketplaceService.PlayerOwnsAsset, newcclosure(function(self, playerInstance, id)
 			if not checkcaller() then
 				local assetId = tonumber(id)
@@ -1524,10 +1562,14 @@ if hookmetamethod and newcclosure then
 					return true
 				end
 			end
-			return oldPlayerOwnsAsset(self, playerInstance, id)
+			local fallback = oldPlayerOwnsAsset or originalPlayerOwnsAsset
+			if fallback then
+				return fallback(self, playerInstance, id)
+			end
 		end))
 
 		local oldUserHasBadge
+		local originalUserHasBadge = BadgeService.UserHasBadgeAsync
 		oldUserHasBadge = hookfunction(BadgeService.UserHasBadgeAsync, newcclosure(function(self, userId, id)
 			if not checkcaller() then
 				local badgeId = tonumber(id)
@@ -1535,7 +1577,10 @@ if hookmetamethod and newcclosure then
 					return true
 				end
 			end
-			return oldUserHasBadge(self, userId, id)
+			local fallback = oldUserHasBadge or originalUserHasBadge
+			if fallback then
+				return fallback(self, userId, id)
+			end
 		end))
 	end
 else
